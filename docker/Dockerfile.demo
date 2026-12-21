@@ -1,0 +1,44 @@
+# Demo image for "Converting Depth Images and Point Clouds for Feature-based
+# Pose Estimation" (Loesch et al., IROS 2023).
+#
+# Layered on the "project" stage of the upstream Dockerfile (Ubuntu 22.04,
+# OpenCV 4.3.0 + contrib with nonfree, all tools built and unit-tested), which
+# keeps the full build tree in /project/build. Adds Python 3 + OpenCV 4.5.5
+# (the version the paper's VO used) for the demo scripts in docker/demo/.
+#
+# Build (from the repository root):
+#   docker build --target project -t osrr/rlsch__depth-conversions:project .
+#   docker build -f docker/Dockerfile.demo -t osrr/rlsch__depth-conversions:demo .
+#
+# Run the bundled-data demo (ctest + Flexion/BA conversion of the bundled
+# Multi-FoV frames + brightness/contrast statistics), CPU only:
+#   docker run --rm osrr/rlsch__depth-conversions:demo
+#
+# Optional full visual-odometry experiment (Table I/II of the paper) on the
+# Multi-FoV "urban canyon" pinhole dataset (https://rpg.ifi.uzh.ch/fov.html;
+# rpg_urban_pinhole_depthmaps.tar.gz 2.2 GB, rpg_urban_pinhole_data.tar.gz
+# 1.5 GB, rpg_urban_pinhole_info.tar.gz). Unpack so that <fov> contains
+# depth/, img/ and info/groundtruth.txt, then:
+#   docker run --rm -v <fov>:/data/fov:ro osrr/rlsch__depth-conversions:demo
+# The last line is "[demo] RESULT: PASS" or "[demo] RESULT: FAIL".
+ARG BASE=osrr/rlsch__depth-conversions:project
+FROM ${BASE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3 python3-pip \
+ && rm -rf /var/lib/apt/lists/* \
+ && pip3 install --no-cache-dir "numpy==1.26.4" "opencv-contrib-python-headless==4.5.5.64"
+
+COPY docker/demo /opt/demo
+# ctest writes into /project/build, so the non-root user must own it. Binaries,
+# objects and static libraries are left to root (read-only use): chown -R of
+# the whole tree would copy ~0.9 GB into a new layer, this copies ~0.14 GB.
+RUN chmod 755 /opt/demo/*.sh /opt/demo/*.py \
+ && useradd --create-home --uid 1000 demo \
+ && find /project/build -type f \( -perm -u+x -o -name '*.o' -o -name '*.a' \) -prune \
+         -o -exec chown demo:demo {} +
+
+USER demo
+WORKDIR /home/demo
+CMD ["/opt/demo/run_demo.sh"]
